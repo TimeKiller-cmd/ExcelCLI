@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "excelcli"
+version = "0.2.0"
+description = "Inspect and safely edit Excel workbooks from the command line"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["openpyxl>=3.1"]
+
+[project.optional-dependencies]
+com = ["pywin32>=306; sys_platform=='win32'"]
+
+[project.scripts]
+excelcli = "excelcli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

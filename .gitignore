@@ -1,0 +1,6 @@
+__pycache__/
+.excelcli.local.cmd
+AGENTS.md
+*.egg-info/
+build/
+dist/
