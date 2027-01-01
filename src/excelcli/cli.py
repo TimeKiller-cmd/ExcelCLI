@@ -61,6 +61,10 @@ def parser():
         if name == "import-csv":
             csv_command.add_argument("--replace-body", action="store_true")
             csv_command.add_argument("--header", choices=("auto", "match", "skip", "keep"), default="auto")
+            csv_command.add_argument("--match-columns", action="store_true",
+                                     help="Map CSV headers to worksheet row 1 instead of using --header")
+            csv_command.add_argument("--infer-types", action=argparse.BooleanOptionalAction, default=True,
+                                     help="Infer numeric CSV values (default: enabled)")
     sheet = commands.add_parser("sheet").add_subparsers(dest="action", required=True)
     leaf(sheet, "add").add_argument("name")
     rename = leaf(sheet, "rename")
@@ -110,7 +114,8 @@ def run(args):
         if command == "export-csv":
             return edits.export_csv(book, args.sheet, args.csv)
         if command == "import-csv":
-            result = edits.import_csv(book, args.sheet, args.csv, args.replace_body, args.header)
+            result = edits.import_csv(book, args.sheet, args.csv, args.replace_body, args.header,
+                                      match_columns=args.match_columns, infer_types=args.infer_types)
         elif command == "cell" and args.action == "get":
             return ir.cell_record(edits.get_cell(book[args.sheet], args.cell))
         else:

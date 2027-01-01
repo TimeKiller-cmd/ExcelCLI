@@ -176,7 +176,42 @@ def edit(book, op):
     return {**change, "index": index, "values": values}
 
 
-def import_csv(book, sheet, path, replace_body, header):
+def _csv_value(text, infer_types):
+    if not text or not infer_types:
+        return text or None
+    if re.fullmatch(r"[+-]?(?:0|[1-9][0-9]*)", text):
+        if len(text.lstrip("+-")) <= 16:
+            number = int(text)
+            if abs(number) < 2**53:
+                return number
+    elif re.fullmatch(r"[+-]?(?:(?:0|[1-9][0-9]*)(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?", text):
+        number = float(text)
+        if math.isfinite(number):
+            return number
+    return text
+
+
+def _csv_column_map(csv_header, existing):
+    destinations = {}
+    for column, name in enumerate(existing, 1):
+        if name:
+            destinations.setdefault(name, []).append(column)
+    mapping = {}
+    used = set()
+    for offset, name in enumerate(csv_header):
+        columns = destinations.get(name, [])
+        if not columns:
+            continue
+        if len(columns) != 1 or columns[0] in used:
+            raise ConflictError(f"Ambiguous CSV column header: {name!r}")
+        mapping[offset] = columns[0]
+        used.add(columns[0])
+    if not mapping:
+        raise ConflictError("No CSV headers match worksheet row 1")
+    return mapping, used
+
+
+def import_csv(book, sheet, path, replace_body, header, *, match_columns=False, infer_types=True):
     worksheet = book[sheet]
     with Path(path).open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.reader(stream, strict=True))
@@ -186,31 +221,45 @@ def import_csv(book, sheet, path, replace_body, header):
     height = max((row for row, _ in populated), default=0)
     width = max((col for row, col in populated if row == 1), default=0)
     existing = [str(populated[1, col].value) if (1, col) in populated else "" for col in range(1, width + 1)]
-    matches = bool(existing) and rows[0] == existing
-    if header == "match" and not matches:
-        raise ConflictError("CSV header does not match worksheet row 1")
-    if header == "skip" or header == "match" or header == "auto" and matches:
+    if match_columns:
+        mapping, matched_columns = _csv_column_map(rows[0], existing)
+        if any(len(values) > len(rows[0]) for values in rows[1:]):
+            raise ValueError("CSV row has more fields than its header")
         rows = rows[1:]
+    else:
+        matches = bool(existing) and rows[0] == existing
+        if header == "match" and not matches:
+            raise ConflictError("CSV header does not match worksheet row 1")
+        if header == "skip" or header == "match" or header == "auto" and matches:
+            rows = rows[1:]
     start = height + 1
     if replace_body:
         start = 2 if height else 1
-        targets = [cell for (row, _), cell in populated.items() if row >= 2]
+        targets = [cell for (row, col), cell in populated.items()
+                   if row >= 2 and (not match_columns or col in matched_columns)]
         for cell in targets:
             _protect(cell)
     else:
         targets = []
     if start + len(rows) - 1 > 1048576:
         raise ValueError("CSV exceeds Excel row bounds")
+    writes = []
     for index, values in enumerate(rows, start):
-        for column, value in enumerate(values, 1):
+        fields = ((column, values[offset]) for offset, column in mapping.items()
+                  if offset < len(values)) if match_columns else enumerate(values, 1)
+        for column, field in fields:
+            value = _csv_value(field, infer_types)
             _validate_value(value)
-            _protect(worksheet.cell(index, column))
+            cell = worksheet.cell(index, column)
+            _protect(cell)
+            writes.append((cell, value))
     for cell in targets:
         cell.value = None
-    for index, values in enumerate(rows, start):
-        for column, value in enumerate(values, 1):
-            cell = worksheet.cell(index, column)
-            _literal_text(cell, value or None)
+    for cell, value in writes:
+        if isinstance(value, str):
+            _literal_text(cell, value)
+        else:
+            cell.value = value
     return {"op": "import-csv", "sheet": sheet, "rows_imported": len(rows), "start_row": start, "replaced_body": replace_body}
 
 

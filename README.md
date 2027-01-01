@@ -1,4 +1,4 @@
-# ExcelCLI v0.2.0
+# ExcelCLI v0.3.0
 
 Inspect, compare, and edit local XLSX workbooks without Microsoft Excel.
 
@@ -18,7 +18,7 @@ excelcli row add FILE --sheet NAME INDEX (--values JSON | --values-file PATH)
 excelcli row del FILE --sheet NAME INDEX [--hash HASH]
 excelcli sheet add FILE NAME
 excelcli sheet rename FILE OLD NEW
-excelcli import-csv FILE CSV --sheet NAME [--replace-body] [--header auto|match|skip|keep]
+excelcli import-csv FILE CSV --sheet NAME [--replace-body] [--match-columns | --header auto|match|skip|keep] [--infer-types | --no-infer-types]
 excelcli export-csv FILE CSV --sheet NAME
 excelcli patch FILE --ops OPS_JSON [--apply TOKEN]
 excelcli diff BEFORE AFTER
@@ -48,7 +48,11 @@ Exit codes: **0** success, **1** input or operation error, **2** stale hash, pre
 
 Workbook edits return `workbook_hash` (the full SHA-256 of the saved XLSX). A patch preview reports the source file's hash instead. CSV export creates a new file without overwriting an existing one and returns `csv_hash`. These file digests are not `--hash` arguments: use the eight-digit cell or row hash from inspection output. Even in cached-value reads, those hashes refer to the underlying workbook content, including formulas. Read back the target after a write.
 
-CSV import appends by default. With `--replace-body`, it keeps row 1 on a populated sheet and replaces the rows below. `--header match` requires the first CSV record to match worksheet row 1 and skips that record; `auto` skips it only on a match, `skip` skips it unconditionally, and `keep` imports it as data. Nonempty CSV fields are imported as text, not formulas or error cells.
+CSV import appends by default. With `--replace-body`, it keeps row 1 on a populated sheet and replaces the body. In positional mode, `--header match` requires the first CSV record to match worksheet row 1 and skips it; `auto` skips it only on a match, `skip` skips it unconditionally, and `keep` imports it as data.
+
+Use `--match-columns` to consume the first CSV record as headers instead of using `--header`. Names match worksheet row 1 exactly, regardless of column order. Unmatched CSV columns are ignored; no matches or ambiguous matches cause an error. With `--replace-body`, only matched columns are cleared below row 1. Omitted columns, including formula columns, remain in place. Formula protection still applies in matched columns.
+
+Numeric inference is on by default: `120` and `20.4` become numbers, while `001` remains text. Use `--no-infer-types` to keep all nonempty fields as text. CSV text is never imported as a formula or an Excel error cell.
 
 ExcelCLI does not calculate formulas. By default read shows stored cached values; use --formulas for expressions. Saving with openpyxl can clear caches and does not guarantee round-trip preservation of advanced Excel features. Work on a copy for important workbooks and verify affected references after structural edits.
 

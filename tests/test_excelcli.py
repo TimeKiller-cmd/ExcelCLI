@@ -139,6 +139,44 @@ class ExcelCLITest(unittest.TestCase):
         issues = self.cli("style", "check", self.file)["issues"]
         self.assertFalse(any(issue.get("cell") == "A3" and issue["code"] == "cell_error" for issue in issues))
 
+    def test_csv_match_columns_replaces_only_matched_body(self):
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["ID", "Count", "Result", "Voltage", "Unit", "Note"])
+        sheet.append(["old", 2, "=B2*D2", 1, "V", "old"])
+        sheet.append(["stale", 3, "=B3*D3", 4, "V", "stale"])
+        save(book, self.file)
+        book.close()
+        source = self.directory / "measurements.csv"
+        source.write_text("Voltage,Note,ID,Unit,Count\n20.4,=1+1,001,V,120\n", encoding="utf-8")
+        args = ("import-csv", self.file, source, "--sheet", "Sheet", "--match-columns", "--replace-body")
+        self.assert_workbook_hash(self.cli(*args))
+
+        def read_cells(area):
+            rows = self.cli("read", self.file, "--sheet", "Sheet", "--range", area, "--formulas")["rows"]
+            return [row["cells"] for row in rows]
+
+        first, second, third = read_cells("A1:F3")
+        self.assertEqual([cell["value"] for cell in first], ["ID", "Count", "Result", "Voltage", "Unit", "Note"])
+        self.assertEqual([second[i]["value"] for i in (0, 1, 3, 4, 5)], ["001", 120, 20.4, "V", "=1+1"])
+        self.assertIs(type(second[1]["value"]), int)
+        self.assertIs(type(second[3]["value"]), float)
+        self.assertIsNone(second[5]["formula"])
+        self.assertEqual(second[2]["formula"], "=B2*D2")
+        self.assertEqual(third[2]["formula"], "=B3*D3")
+        self.assertTrue(all(third[i]["value"] is None for i in (0, 1, 3, 4, 5)))
+
+        self.cli(*args, "--no-infer-types")
+        second = read_cells("A2:F2")[0]
+        self.assertEqual([second[i]["value"] for i in (0, 1, 3)], ["001", "120", "20.4"])
+
+        snapshot = self.file.read_bytes()
+        for csv_text, code in (("Unknown\n1\n", 2), ("ID,ID\n1,2\n", 2), ("Result\n1\n", 3)):
+            with self.subTest(csv_text=csv_text):
+                source.write_text(csv_text, encoding="utf-8")
+                self.cli(*args, expected=code)
+                self.assertEqual(self.file.read_bytes(), snapshot)
+
     def test_preview_diff_and_style(self):
         before = self.directory / "before.xlsx"
         before.write_bytes(self.file.read_bytes())
@@ -166,8 +204,8 @@ class ExcelCLITest(unittest.TestCase):
 
     def test_full_workbook_hash_and_version(self):
         self.assertRegex(hashlib.sha256(self.file.read_bytes()).hexdigest(), r"^[0-9a-f]{64}$")
-        self.assertEqual(self.cli("--version"), {"version": "0.2.0"})
-        self.assertEqual(self.cli("--version", as_json=False).strip(), "excelcli 0.2.0")
+        self.assertEqual(self.cli("--version"), {"version": "0.3.0"})
+        self.assertEqual(self.cli("--version", as_json=False).strip(), "excelcli 0.3.0")
         self.assertEqual(self.cli("read", self.file, expected=1)["code"], 1)
 
     def test_invalid_operation_is_structured(self):
